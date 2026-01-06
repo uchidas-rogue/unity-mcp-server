@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/genai"
@@ -18,8 +19,13 @@ type askGeminiArgs struct {
 }
 
 func main() {
-	// 実行ファイルと同じ場所にログを強制出力
-	f, err := os.OpenFile("mcp-server.log", os.O_RDWR|os.O_CREATE|os.O_APPEND, 0666)
+	// ホームディレクトリを基準にしたパスにログファイルを出力
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		log.Fatalf("ホームディレクトリの取得に失敗しました: %v", err)
+	}
+	logPath := filepath.Join(homeDir, "Projects", "unity-mcp-server", "mcp-server.log")
+	f, err := os.OpenFile(logPath, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0666)
 	if err == nil {
 		defer f.Close()
 		log.SetOutput(f)
