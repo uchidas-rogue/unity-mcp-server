@@ -8,6 +8,11 @@ go mod init unity-mcp-server
 # GeminiのSDKをインストール
 go get google.golang.org/genai
 
+# mcp server
+go get github.com/modelcontextprotocol/go-sdk@v1.2.0 
+
+got mod tidy
+
 ```
 
 

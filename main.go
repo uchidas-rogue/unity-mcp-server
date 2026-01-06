@@ -1,84 +1,97 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
+	"log"
 	"os"
-	"strings"
-	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/genai"
 )
 
-// Unityから送られてくるデータの構造
-type UnityRequest struct {
+var targetModel = "gemini-2.5-flash"
+
+// Input arguments for the ask_gemini tool.
+type askGeminiArgs struct {
 	Prompt string `json:"prompt"`
 }
 
-// Unityへ返すデータの構造
-type UnityResponse struct {
-	Text  string `json:"text"`
-	Error string `json:"error"`
-}
-
-// 使うモデルをここで管理する
-var targetModel = "gemini-2.5-flash"
-
 func main() {
 	ctx := context.Background()
+
+	// 1. Create GenAI client
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
 		APIKey:  os.Getenv("GOOGLE_API_KEY"),
 		Backend: genai.BackendGeminiAPI,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "クライアント作成失敗: %v\n", err)
-		return
+		log.Fatalf("クライアント作成失敗: %v", err)
 	}
 
-	fmt.Fprintln(os.Stderr, "Go MCP Server: 起動完了")
+	// 2. Create MCP Server
+	server := mcp.NewServer(&mcp.Implementation{Name: "Unity-Gemini-Server", Version: "1.0.0"}, nil)
 
-	// 最後に、Unityからの入力を待ち受ける関数を呼び出すの！これを忘れないで！
-	scanStdin(ctx, client)
-}
+	// 3. Define the MCP Tool
+	tool := &mcp.Tool{
+		Name:        "ask_gemini",
+		Description: "Geminiに質問して回答を得るツールよ。",
+	}
 
-func scanStdin(ctx context.Context, client *genai.Client) {
-	scanner := bufio.NewScanner(os.Stdin)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if len(strings.TrimSpace(line)) == 0 {
-			continue // 空行は無視
+	// 4. Define the Tool Handler
+	handler := func(ctx context.Context, req *mcp.CallToolRequest, args askGeminiArgs) (*mcp.CallToolResult, any, error) {
+		prompt := args.Prompt
+		if prompt == "" {
+			return &mcp.CallToolResult{
+				Content: []mcp.Content{&mcp.TextContent{Text: "プロンプトが空っぽだわ。"}},
+			}, nil, nil
 		}
 
-		var req UnityRequest
-		if err := json.Unmarshal([]byte(line), &req); err != nil {
-			sendResponse("", "JSONパースエラー")
-			continue
-		}
+		// --- Start GenAI Logic (Corrected based on consistent error theory) ---
 
-		if req.Prompt == "" {
-			continue // プロンプトが空なら送らない
-		}
+		// Theory: Based on compiler errors, `genai.Part` must be a struct with a Text field,
+		// and the `Content.Parts` field expects a slice of pointers to it.
+		content := []*genai.Content{{
+			Parts: []*genai.Part{{Text: prompt}}, // Create a pointer to a Part struct literal
+			Role:  "user",
+		}}
 
-		// Geminiに問い合わせ
-		resp, err := client.Models.GenerateContent(ctx, targetModel, genai.Text(req.Prompt), nil)
+		resp, err := client.Models.GenerateContent(ctx, targetModel, content, nil)
 		if err != nil {
-			sendResponse("", fmt.Sprintf("APIエラー: %v", err))
-			// エラーが出たら少し待機して、リトライの嵐を防ぐ
-			time.Sleep(2 * time.Second)
-			continue
+			return nil, nil, fmt.Errorf("APIエラー: %v", err)
 		}
 
-		if len(resp.Candidates) > 0 && len(resp.Candidates[0].Content.Parts) > 0 {
-			answer := resp.Candidates[0].Content.Parts[0].Text
-			sendResponse(answer, "")
+		if len(resp.Candidates) == 0 || len(resp.Candidates[0].Content.Parts) == 0 {
+			return &mcp.CallToolResult{
+				Content: []mcp.Content{&mcp.TextContent{Text: "回答が得られなかったわ..."}},
+			}, nil, nil
 		}
+
+		// Theory: Based on compiler errors, the response `part` is a pointer to a struct,
+		// so we access its `Text` field directly.
+		part := resp.Candidates[0].Content.Parts[0]
+		responseText := part.Text // Direct field access
+
+		if responseText == "" {
+			return &mcp.CallToolResult{
+				Content: []mcp.Content{&mcp.TextContent{Text: "レスポンスからテキストが抽出できなかったわ。"}},
+			}, nil, nil
+		}
+		// --- End GenAI Logic ---
+
+		return &mcp.CallToolResult{
+			Content: []mcp.Content{
+				&mcp.TextContent{Text: responseText},
+			},
+		}, nil, nil
 	}
-}
 
-func sendResponse(text string, errStr string) {
-	res := UnityResponse{Text: text, Error: errStr}
-	jsonBytes, _ := json.Marshal(res)
-	fmt.Println(string(jsonBytes))
+	// 5. Add the tool to the server
+	mcp.AddTool(server, tool, handler)
+
+	// 6. Run the server
+	log.Println("Go MCP Server: 起動完了")
+	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil {
+		log.Fatalf("サーバーエラー: %v", err)
+	}
 }
