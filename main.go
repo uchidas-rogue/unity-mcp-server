@@ -18,9 +18,17 @@ type askGeminiArgs struct {
 }
 
 func main() {
+	// 実行ファイルと同じ場所にログを強制出力
+	f, err := os.OpenFile("mcp-server.log", os.O_RDWR|os.O_CREATE|os.O_APPEND, 0666)
+	if err == nil {
+		defer f.Close()
+		log.SetOutput(f)
+	}
+	log.Println("Go MCP Server: ログ出力開始よ！")
+
 	ctx := context.Background()
 
-	// 1. Create GenAI client
+	// Create GenAI client
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
 		APIKey:  os.Getenv("GOOGLE_API_KEY"),
 		Backend: genai.BackendGeminiAPI,
@@ -29,16 +37,16 @@ func main() {
 		log.Fatalf("クライアント作成失敗: %v", err)
 	}
 
-	// 2. Create MCP Server
+	// Create MCP Server
 	server := mcp.NewServer(&mcp.Implementation{Name: "Unity-Gemini-Server", Version: "1.0.0"}, nil)
 
-	// 3. Define the MCP Tool
+	// Define the MCP Tool
 	tool := &mcp.Tool{
 		Name:        "ask_gemini",
 		Description: "Geminiに質問して回答を得るツールよ。",
 	}
 
-	// 4. Define the Tool Handler
+	// Define the Tool Handler
 	handler := func(ctx context.Context, req *mcp.CallToolRequest, args askGeminiArgs) (*mcp.CallToolResult, any, error) {
 		prompt := args.Prompt
 		if prompt == "" {
@@ -86,10 +94,10 @@ func main() {
 		}, nil, nil
 	}
 
-	// 5. Add the tool to the server
+	// Add the tool to the server
 	mcp.AddTool(server, tool, handler)
 
-	// 6. Run the server
+	// Run the server
 	log.Println("Go MCP Server: 起動完了")
 	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil {
 		log.Fatalf("サーバーエラー: %v", err)
