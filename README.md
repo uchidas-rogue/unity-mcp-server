@@ -14,7 +14,7 @@ go get github.com/modelcontextprotocol/go-sdk@v1.2.0
 got mod tidy
 
 # build
-go build -o unity-mcp-server main.go
+go build -o unity-mcp-server .
 
 ```
 
