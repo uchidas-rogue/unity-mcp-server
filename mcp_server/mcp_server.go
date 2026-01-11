@@ -82,13 +82,14 @@ func (s *Server) toolHandler(ctx context.Context, req *mcp.CallToolRequest, args
 	currentData := unity.CurrentUnityData()
 	var responseText string
 
+	fullPrompt, err := s.buildPrompt(args.Prompt)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to build prompt: %w", err)
+	}
+
 	if currentData.ImageData != "" {
 		// Image is available, use multimodal generation
 		log.Println("Image data found, generating content with image.")
-		fullPrompt, err := s.buildPrompt(args.Prompt)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to build prompt: %w", err)
-		}
 		responseText, err = s.geminiClient.GenerateContentWithImage(ctx, fullPrompt, "image/png", currentData.ImageData)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to generate content with image: %w", err)
@@ -96,11 +97,6 @@ func (s *Server) toolHandler(ctx context.Context, req *mcp.CallToolRequest, args
 	} else {
 		// No image, use text-based generation
 		log.Println("No image data, generating content with text only.")
-		fullPrompt, err := s.buildPrompt(args.Prompt)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to build prompt: %w", err)
-		}
-
 		responseText, err = s.geminiClient.GenerateContent(ctx, fullPrompt)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to generate content: %w", err)
