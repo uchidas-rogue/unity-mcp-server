@@ -73,20 +73,22 @@ func (s *Server) toolHandler(ctx context.Context, req *mcp.CallToolRequest, args
 		}, nil, nil
 	}
 
-	// Attempt to get view image from Unity
-	err := unity.GetViewImage()
+	// reset currentUnityData
+	unity.ResetCurrentUnityData()
+	funcCallResult, err := s.geminiClient.GenerateContentWithFunctionCalling(ctx, args.Prompt)
 	if err != nil {
-		log.Printf("Could not get view image from Unity: %v. Falling back to text-only.", err)
+		return nil, nil, fmt.Errorf("failed to generate content with function calling: %w", err)
 	}
+	log.Printf("Function call result: %s", funcCallResult)
 
 	currentData := unity.CurrentUnityData()
-	var responseText string
 
 	fullPrompt, err := s.buildPrompt(args.Prompt)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to build prompt: %w", err)
 	}
 
+	var responseText string
 	if currentData.ImageData != "" {
 		// Image is available, use multimodal generation
 		log.Println("Image data found, generating content with image.")
@@ -94,13 +96,15 @@ func (s *Server) toolHandler(ctx context.Context, req *mcp.CallToolRequest, args
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to generate content with image: %w", err)
 		}
-	} else {
+	} else if currentData.SelectedObject.Name != "" || currentData.Hierarchy != "" {
 		// No image, use text-based generation
 		log.Println("No image data, generating content with text only.")
 		responseText, err = s.geminiClient.GenerateContent(ctx, fullPrompt)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to generate content: %w", err)
 		}
+	} else {
+		responseText = funcCallResult
 	}
 
 	return &mcp.CallToolResult{
@@ -119,16 +123,6 @@ func (s *Server) buildPrompt(userPrompt string) (string, error) {
 	template, err := os.ReadFile(filepath.Join(repoPath, "prompt_template.md"))
 	if err != nil {
 		return "", fmt.Errorf("failed to read prompt template: %w", err)
-	}
-
-	err = unity.GetHierarchy()
-	if err != nil {
-		return "", fmt.Errorf("failed to get hierarchy: %w", err)
-	}
-
-	err = unity.GetLog()
-	if err != nil {
-		return "", fmt.Errorf("failed to get log: %w", err)
 	}
 
 	currentData := unity.CurrentUnityData()

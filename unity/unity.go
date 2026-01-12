@@ -39,6 +39,11 @@ func CurrentUnityData() *UnitySceneData {
 	return &currentUnityData
 }
 
+// reset currentUnityData
+func ResetCurrentUnityData() {
+	currentUnityData = UnitySceneData{}
+}
+
 // GetLog sends a GET request to the /get_log endpoint
 func GetLog() error {
 	resp, err := http.Get(baseURL + "/get_log")
