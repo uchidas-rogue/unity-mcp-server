@@ -1,84 +1,46 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
-	"fmt"
+	"log"
 	"os"
-	"strings"
-	"time"
+	"path/filepath"
 
-	"google.golang.org/genai"
+	"unity-mcp-server/gemini"
+	"unity-mcp-server/mcp_server"
 )
 
-// Unityから送られてくるデータの構造
-type UnityRequest struct {
-	Prompt string `json:"prompt"`
-}
-
-// Unityへ返すデータの構造
-type UnityResponse struct {
-	Text  string `json:"text"`
-	Error string `json:"error"`
-}
-
-// 使うモデルをここで管理する
-var targetModel = "gemini-2.5-flash"
-
 func main() {
-	ctx := context.Background()
-	client, err := genai.NewClient(ctx, &genai.ClientConfig{
-		APIKey:  os.Getenv("GOOGLE_API_KEY"),
-		Backend: genai.BackendGeminiAPI,
-	})
+	// Setup logging
+	homeDir, err := os.UserHomeDir()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "クライアント作成失敗: %v\n", err)
-		return
+		log.Fatalf("Failed to get user home directory: %v", err)
+	}
+	repoPath := filepath.Join(homeDir, "Projects", "unity-mcp-server")
+	logPath := filepath.Join(repoPath, "mcp-server.log")
+	f, err := os.OpenFile(logPath, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0666)
+	if err == nil {
+		defer f.Close()
+		log.SetOutput(f)
+	}
+	log.Println("Go MCP Server: Starting up")
+
+	// Create context
+	ctx := context.Background()
+
+	// Create Gemini client
+	geminiClient, err := gemini.NewClient(ctx)
+	if err != nil {
+		log.Fatalf("Failed to create Gemini client: %v", err)
 	}
 
-	fmt.Fprintln(os.Stderr, "Go MCP Server: 起動完了")
-
-	// 最後に、Unityからの入力を待ち受ける関数を呼び出すの！これを忘れないで！
-	scanStdin(ctx, client)
-}
-
-func scanStdin(ctx context.Context, client *genai.Client) {
-	scanner := bufio.NewScanner(os.Stdin)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if len(strings.TrimSpace(line)) == 0 {
-			continue // 空行は無視
-		}
-
-		var req UnityRequest
-		if err := json.Unmarshal([]byte(line), &req); err != nil {
-			sendResponse("", "JSONパースエラー")
-			continue
-		}
-
-		if req.Prompt == "" {
-			continue // プロンプトが空なら送らない
-		}
-
-		// Geminiに問い合わせ
-		resp, err := client.Models.GenerateContent(ctx, targetModel, genai.Text(req.Prompt), nil)
-		if err != nil {
-			sendResponse("", fmt.Sprintf("APIエラー: %v", err))
-			// エラーが出たら少し待機して、リトライの嵐を防ぐ
-			time.Sleep(2 * time.Second)
-			continue
-		}
-
-		if len(resp.Candidates) > 0 && len(resp.Candidates[0].Content.Parts) > 0 {
-			answer := resp.Candidates[0].Content.Parts[0].Text
-			sendResponse(answer, "")
-		}
+	// Create and run MCP server
+	server, err := mcp_server.NewServer(geminiClient)
+	if err != nil {
+		log.Fatalf("Failed to create MCP server: %v", err)
 	}
-}
 
-func sendResponse(text string, errStr string) {
-	res := UnityResponse{Text: text, Error: errStr}
-	jsonBytes, _ := json.Marshal(res)
-	fmt.Println(string(jsonBytes))
+	if err := server.Run(ctx); err != nil {
+		log.Fatalf("Server error: %v", err)
+	}
 }
